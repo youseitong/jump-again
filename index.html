@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>跳一跳</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            height: 600px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        #score-display {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+            z-index: 10;
+        }
+
+        #game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 255, 255, 0.95);
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            display: none;
+            z-index: 20;
+        }
+
+        #game-over h1 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 28px;
+        }
+
+        #final-score {
+            color: #667eea;
+            font-size: 36px;
+            font-weight: bold;
+            margin-bottom: 20px;
+        }
+
+        #restart-btn {
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 25px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        #restart-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        #restart-btn:active {
+            transform: translateY(0);
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255, 255, 255, 0.8);
+            font-size: 14px;
+            text-align: center;
+            z-index: 10;
+        }
+
+        @media (max-width: 500px) {
+            #game-container {
+                height: 100vh;
+                border-radius: 0;
+                max-width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="score-display">得分: <span id="score">0</span></div>
+        <canvas id="game-canvas"></canvas>
+        <div id="instructions">长按蓄力，松开跳跃</div>
+        <div id="game-over">
+            <h1>游戏结束</h1>
+            <div id="final-score">0</div>
+            <button id="restart-btn">再玩一次</button>
+        </div>
+    </div>
+
+    <script>
+        class JumpGame {
+            constructor() {
+                this.canvas = document.getElementById('game-canvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.scoreElement = document.getElementById('score');
+                this.gameOverScreen = document.getElementById('game-over');
+                this.finalScoreElement = document.getElementById('final-score');
+                this.restartBtn = document.getElementById('restart-btn');
+
+                this.resize();
+                this.init();
+                this.bindEvents();
+                this.gameLoop();
+            }
+
+            resize() {
+                const container = document.getElementById('game-container');
+                this.canvas.width = container.clientWidth;
+                this.canvas.height = container.clientHeight;
+            }
+
+            init() {
+                this.score = 0;
+                this.gameOver = false;
+                this.isCharging = false;
+                this.power = 0;
+                this.maxPower = 25;
+                this.cameraY = 0;
+
+                // 玩家方块
+                this.player = {
+                    x: 0,
+                    y: 0,
+                    width: 40,
+                    height: 40,
+                    velocityX: 0,
+                    velocityY: 0,
+                    onBlock: true,
+                    rotation: 0
+                };
+
+                // 方块列表
+                this.blocks = [];
+                this.generateFirstBlock();
+                this.generateNextBlock();
+
+                this.updateScore();
+                this.gameOverScreen.style.display = 'none';
+            }
+
+            generateFirstBlock() {
+                const firstBlock = {
+                    x: this.canvas.width / 2 - 40,
+                    y: this.canvas.height - 100,
+                    width: 80,
+                    height: 100,
+                    color: '#ffffff'
+                };
+                this.blocks.push(firstBlock);
+                this.player.x = firstBlock.x + firstBlock.width / 2 - this.player.width / 2;
+                this.player.y = firstBlock.y - this.player.height;
+            }
+
+            generateNextBlock() {
+                const lastBlock = this.blocks[this.blocks.length - 1];
+                const minDistance = 60;
+                const maxDistance = 180;
+                const distance = minDistance + Math.random() * (maxDistance - minDistance);
+                const width = 40 + Math.random() * 60;
+                const x = lastBlock.x + lastBlock.width + distance;
+                const y = lastBlock.y - (40 + Math.random() * 80);
+
+                // 随机颜色
+                const colors = ['#ffffff', '#f0f0f0', '#e8e8e8', '#dcdcdc'];
+                const color = colors[Math.floor(Math.random() * colors.length)];
+
+                this.blocks.push({
+                    x: x - width / 2,
+                    y: y,
+                    width: width,
+                    height: this.canvas.height - y + 100,
+                    color: color
+                });
+            }
+
+            bindEvents() {
+                this.canvas.addEventListener('mousedown', () => this.startCharge());
+                this.canvas.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    this.startCharge();
+                });
+
+                document.addEventListener('mouseup', () => this.jump());
+                document.addEventListener('touchend', (e) => {
+                    e.preventDefault();
+                    this.jump();
+                });
+
+                this.restartBtn.addEventListener('click', () => this.restart());
+
+                window.addEventListener('resize', () => this.resize());
+            }
+
+            startCharge() {
+                if (this.player.onBlock && !this.gameOver) {
+                    this.isCharging = true;
+                    this.power = 0;
+                }
+            }
+
+            jump() {
+                if (this.isCharging && !this.gameOver) {
+                    this.isCharging = false;
+                    const power = Math.min(this.power, this.maxPower);
+                    this.player.velocityX = power * 1.8;
+                    this.player.velocityY = -power * 1.2;
+                    this.player.onBlock = false;
+                }
+            }
+
+            update(deltaTime) {
+                if (this.gameOver || this.player.onBlock) return;
+
+                // 蓄力增加
+                if (this.isCharging) {
+                    this.power += 0.3;
+                    if (this.power > this.maxPower) {
+                        this.power = this.maxPower;
+                    }
+                }
+
+                // 重力
+                this.player.velocityY += 0.18;
+
+                // 更新位置
+                this.player.x += this.player.velocityX;
+                this.player.y += this.player.velocityY;
+                this.player.rotation += this.player.velocityX * 0.02;
+
+                // 检测碰撞和落地
+                const currentBlock = this.blocks[this.blocks.length - 1];
+                const playerBottom = this.player.y + this.player.height;
+                const playerLeft = this.player.x;
+                const playerRight = this.player.x + this.player.width;
+
+                if (this.player.velocityY > 0 &&
+                    playerBottom >= currentBlock.y &&
+                    playerRight > currentBlock.x &&
+                    playerLeft < currentBlock.x + currentBlock.width) {
+
+                    // 落在方块上
+                    if (playerLeft >= currentBlock.x && playerRight <= currentBlock.x + currentBlock.width) {
+                        // 完美落在方块上
+                        this.player.y = currentBlock.y - this.player.height;
+                        this.player.onBlock = true;
+                        this.player.velocityX = 0;
+                        this.player.velocityY = 0;
+                        this.player.rotation = 0;
+
+                        // 计算得分
+                        this.score++;
+                        this.updateScore();
+
+                        // 生成新方块并移动相机
+                        this.generateNextBlock();
+                        this.scrollCamera();
+                    } else {
+                        // 没完全落在方块上，游戏结束
+                        this.endGame();
+                    }
+                }
+
+                // 掉落出屏幕
+                if (this.player.y > this.canvas.height) {
+                    this.endGame();
+                }
+            }
+
+            scrollCamera() {
+                const lastBlock = this.blocks[this.blocks.length - 1];
+                const targetY = this.canvas.height - (lastBlock.y + lastBlock.height - 100);
+                this.cameraY += (targetY - this.cameraY) * 0.1;
+            }
+
+            updateScore() {
+                this.scoreElement.textContent = this.score;
+            }
+
+            endGame() {
+                this.gameOver = true;
+                this.finalScoreElement.textContent = `得分: ${this.score}`;
+                this.gameOverScreen.style.display = 'block';
+            }
+
+            restart() {
+                this.init();
+            }
+
+            draw() {
+                const ctx = this.ctx;
+
+                // 清空画布
+                ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // 绘制背景渐变
+                const gradient = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
+                gradient.addColorStop(0, 'rgba(255, 255, 255, 0.1)');
+                gradient.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                ctx.save();
+                ctx.translate(0, this.cameraY);
+
+                // 绘制方块
+                this.blocks.forEach(block => {
+                    ctx.fillStyle = block.color;
+                    ctx.shadowColor = 'rgba(0, 0, 0, 0.1)';
+                    ctx.shadowBlur = 10;
+                    ctx.shadowOffsetY = 5;
+                    ctx.fillRect(block.x, block.y, block.width, block.height);
+                    ctx.shadowColor = 'transparent';
+
+                    // 高亮边框
+                    ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(block.x, block.y, block.width, block.height);
+                });
+
+                // 绘制玩家
+                ctx.save();
+                const playerCenterX = this.player.x + this.player.width / 2;
+                const playerCenterY = this.player.y + this.player.height / 2;
+                ctx.translate(playerCenterX, playerCenterY);
+                ctx.rotate(this.player.rotation);
+                ctx.translate(-playerCenterX, -playerCenterY);
+
+                ctx.fillStyle = '#667eea';
+                ctx.shadowColor = 'rgba(102, 126, 234, 0.4)';
+                ctx.shadowBlur = 15;
+                ctx.shadowOffsetY = 5;
+                ctx.fillRect(this.player.x, this.player.y, this.player.width, this.player.height);
+                ctx.shadowColor = 'transparent';
+
+                // 玩家高光
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.fillRect(this.player.x + 5, this.player.y + 5, 10, 10);
+
+                ctx.restore();
+
+                // 绘制蓄力条
+                if (this.isCharging) {
+                    const barHeight = 20;
+                    const barWidth = (this.power / this.maxPower) * (this.canvas.width - 40);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+                    ctx.fillRect(20, 50, this.canvas.width - 40, barHeight);
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                    ctx.fillRect(20, 50, barWidth, barHeight);
+                }
+
+                ctx.restore();
+            }
+
+            gameLoop() {
+                this.update(16.67);
+                this.draw();
+                requestAnimationFrame(() => this.gameLoop());
+            }
+        }
+
+        // 启动游戏
+        window.addEventListener('load', () => {
+            new JumpGame();
+        });
+    </script>
+</body>
+</html>
