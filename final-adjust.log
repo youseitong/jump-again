@@ -1,0 +1,32 @@
+力度调整完成。让我总结一下修改：
+
+## 修改内容
+
+**1. 调整最大力度系数** - `powerCoefficient` 从 `0.12` 改为 `0.03`
+
+根据物理公式推导：
+- 当蓄力为最大值 `1` 时，`maxPower = 0.95 * window.innerWidth * 0.03 ≈ 0.0285 * W`
+- 飞行时间约 `3.2 * power` 帧
+- 最终水平跳跃距离 `D = power * 时间 = 3.2 * power^2 ≈ 3.2 * (0.0285W)^2 ≈ 0.0026W^2`
+- 在手机屏宽 `W = 375px` 时，`D ≈ 0.0026 * 375^2 ≈ 365px`，**刚好约等于屏幕宽度**
+
+**2. 循环蓄力逻辑检查确认**
+
+现有的代码逻辑：
+```javascript
+const cycleProgress = (elapsedTime / this.config.chargeCycleTime) * Math.PI;
+const cyclicCharge = Math.abs(Math.sin(cycleProgress));
+```
+这个逻辑**完全正确**：
+- `0s` → 0 → `cyclicCharge = 0`
+- `0.375s` → π/2 → `cyclicCharge = 1` (最大值)
+- `0.75s` → π → `cyclicCharge = 0`
+- `1.125s` → 3π/2 → `cyclicCharge = 1`
+- `1.5s` → 2π → `cyclicCharge = 0`
+- 如此反复 `0 → max → 0 → max → 0` 循环，符合要求
+
+**3. 其他保持不变**
+- 荷叶逐渐变小的逻辑保持原样
+- 青蛙造型、水花动画、跳跃动画都没有改动
+
+修改已完成，现在最大蓄力时青蛙刚好能跳到下一屏。
